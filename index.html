@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>記帳趣 | 互動感手機記帳 PWA</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Chart.js 用於動態互動圖表 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- 載入 Google Fonts: Noto Sans TC 與 Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans TC', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            400: '#818cf8',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                        }
+                    },
+                    animation: {
+                        'bounce-short': 'bounceShort 0.3s ease-in-out',
+                        'slide-up': 'slideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1)',
+                        'fade-in': 'fadeIn 0.25s ease-out',
+                    },
+                    keyframes: {
+                        bounceShort: {
+                            '0%, 100%': { transform: 'scale(1)' },
+                            '50%': { transform: 'scale(0.92)' },
+                        },
+                        slideUp: {
+                            '0%': { transform: 'translateY(100%)' },
+                            '100%': { transform: 'translateY(0)' },
+                        },
+                        fadeIn: {
+                            '0%': { opacity: '0' },
+                            '100%': { opacity: '1' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        * {
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+        input {
+            user-select: text;
+        }
+        body {
+            background-color: #0f172a;
+            overscroll-behavior-y: none;
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        .glass {
+            background: rgba(30, 41, 59, 0.75);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .light .glass {
+            background: rgba(255, 255, 255, 0.8);
+            border: 1px solid rgba(0, 0, 0, 0.05);
+        }
+        .tap-active:active {
+            transform: scale(0.94);
+            transition: transform 0.1s ease;
+        }
+        .numpad-btn {
+            transition: background-color 0.15s, transform 0.1s;
+        }
+        .numpad-btn:active {
+            transform: scale(0.92);
+        }
+    </style>
+</head>
+<body class="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-300 flex justify-center min-h-screen">
+
+    <!-- 登入驗證畫面 (覆蓋於最上層) -->
+    <div id="login-screen" class="fixed inset-0 z-[100] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-5">
+        <div class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-3xl p-7 shadow-2xl space-y-5">
+            <div class="text-center">
+                <div class="w-16 h-16 mx-auto mb-3 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-3xl shadow-lg shadow-indigo-500/30">
+                    💰
+                </div>
+                <h2 class="text-2xl font-bold text-white">記帳趣 雲端版</h2>
+                <p class="text-xs text-slate-400 mt-1">請輸入帳號密碼以登入系統</p>
+            </div>
+
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">帳號</label>
+                    <input type="text" id="login-username" placeholder="請輸入帳號" autocomplete="username" class="w-full bg-slate-800 text-white rounded-2xl px-4 py-3 text-sm outline-none border border-slate-700 focus:border-indigo-500 transition">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">密碼</label>
+                    <input type="password" id="login-password" placeholder="請輸入密碼" autocomplete="current-password" class="w-full bg-slate-800 text-white rounded-2xl px-4 py-3 text-sm outline-none border border-slate-700 focus:border-indigo-500 transition">
+                </div>
+            </div>
+
+            <button id="login-submit-btn" class="w-full tap-active bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3.5 rounded-2xl shadow-lg shadow-indigo-600/30 transition flex items-center justify-center gap-2">
+                <span>登入並同步資料</span>
+            </button>
+            <p id="login-error" class="text-xs text-rose-400 text-center hidden"></p>
+        </div>
+    </div>
+
+    <!-- 模擬手機容器 -->
+    <div id="app-container" class="w-full max-w-md bg-slate-50 dark:bg-slate-900 min-h-screen shadow-2xl relative flex flex-col overflow-x-hidden pb-24">
+        
+        <!-- 頂部狀態列 / 標題列 -->
+        <header class="sticky top-0 z-20 glass px-5 pt-5 pb-4 flex justify-between items-center rounded-b-3xl shadow-sm">
+            <div>
+                <p class="text-xs font-medium text-slate-500 dark:text-slate-400" id="current-month-label">2026年 12月</p>
+                <h1 class="text-xl font-bold tracking-tight flex items-center gap-2">
+                    <span>記帳趣</span>
+                    <span id="sync-status-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 font-semibold">本機模式</span>
+                </h1>
+            </div>
+            <div class="flex items-center gap-2">
+                <!-- 登出按鈕 -->
+                <button id="logout-btn" class="tap-active px-2.5 py-2 rounded-2xl bg-slate-200/70 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-700 transition">
+                    登出
+                </button>
+                <!-- 主題切換按鈕 -->
+                <button id="theme-toggle" class="tap-active p-2.5 rounded-2xl bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-700 transition" aria-label="切換深淺色模式">
+                    <svg id="icon-sun" class="w-5 h-5 hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
+                    <svg id="icon-moon" class="w-5 h-5 block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- 主要內容區 -->
+        <main class="flex-1 px-5 pt-5 space-y-6">
+            
+            <!-- 總結餘卡片 -->
+            <section class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-500 to-purple-600 p-6 text-white shadow-lg shadow-indigo-500/25">
+                <div class="absolute -top-10 -right-10 w-36 h-36 bg-white/10 rounded-full blur-2xl"></div>
+                <div class="absolute -bottom-8 -left-8 w-28 h-28 bg-purple-400/20 rounded-full blur-xl"></div>
+                
+                <div class="relative z-10">
+                    <p class="text-indigo-100 text-xs font-medium uppercase tracking-wider mb-1">本月結餘</p>
+                    <h2 id="total-balance" class="text-4xl font-bold tracking-tight mb-5">$0</h2>
+                    
+                    <div class="grid grid-cols-2 gap-3 pt-4 border-t border-white/15">
+                        <div class="flex items-center gap-3">
+                            <div class="w-9 h-9 rounded-2xl bg-white/15 flex items-center justify-center text-emerald-300">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path></svg>
+                            </div>
+                            <div>
+                                <p class="text-[11px] text-indigo-100">總收入</p>
+                                <p id="total-income" class="text-sm font-bold">$0</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <div class="w-9 h-9 rounded-2xl bg-white/15 flex items-center justify-center text-rose-300">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 10l7-7m0 0l7 7m-7-7v18"></path></svg>
+                            </div>
+                            <div>
+                                <p class="text-[11px] text-indigo-100">總支出</p>
+                                <p id="total-expense" class="text-sm font-bold">$0</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 互動式圖表卡片 -->
+            <section class="bg-white dark:bg-slate-800/80 rounded-3xl p-5 shadow-sm border border-slate-100 dark:border-slate-700/50">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="font-bold text-sm text-slate-700 dark:text-slate-200">支出分類佔比</h3>
+                    <span id="chart-badge" class="text-xs px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 font-medium">點擊圖表查看</span>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="relative w-32 h-32 flex-shrink-0">
+                        <canvas id="expenseChart"></canvas>
+                        <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                            <span class="text-[10px] text-slate-400">最大開銷</span>
+                            <span id="top-category-label" class="text-xs font-bold text-slate-700 dark:text-slate-200 truncate max-w-[70px]">--</span>
+                        </div>
+                    </div>
+                    <div id="chart-legend" class="flex-1 space-y-2 max-h-32 overflow-y-auto no-scrollbar"></div>
+                </div>
+            </section>
+
+            <!-- 篩選標籤列 -->
+            <section>
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="font-bold text-base text-slate-800 dark:text-slate-100">近期紀錄</h3>
+                    <div class="flex bg-slate-200/70 dark:bg-slate-800 p-1 rounded-xl text-xs font-medium">
+                        <button class="filter-btn active px-3 py-1 rounded-lg bg-white dark:bg-slate-700 shadow-sm text-slate-800 dark:text-white transition" data-filter="all">全部</button>
+                        <button class="filter-btn px-3 py-1 rounded-lg text-slate-500 dark:text-slate-400 transition" data-filter="expense">支出</button>
+                        <button class="filter-btn px-3 py-1 rounded-lg text-slate-500 dark:text-slate-400 transition" data-filter="income">收入</button>
+                    </div>
+                </div>
+
+                <!-- 交易紀錄列表 -->
+                <div id="transaction-list" class="space-y-3 pb-6"></div>
+            </section>
+        </main>
+
+        <!-- 底部浮動新增按鈕 (FAB) -->
+        <div class="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 w-full max-w-md flex justify-center pointer-events-none">
+            <button id="open-modal-btn" class="pointer-events-auto tap-active flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-3.5 rounded-full shadow-xl shadow-indigo-600/40 font-semibold transition-all duration-200 hover:scale-105">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
+                <span>記一筆</span>
+            </button>
+        </div>
+
+        <!-- 底部抽屜式新增記帳 Modal -->
+        <div id="add-modal" class="fixed inset-0 z-50 hidden">
+            <div id="modal-backdrop" class="absolute inset-0 bg-slate-950/60 backdrop-blur-sm animate-fade-in"></div>
+            
+            <div class="absolute bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white dark:bg-slate-900 rounded-t-[2rem] shadow-2xl animate-slide-up flex flex-col max-h-[92vh]">
+                <div class="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 mb-2"></div>
+                
+                <div class="px-6 pt-2 pb-4 flex justify-between items-center">
+                    <div class="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl w-44">
+                        <button id="tab-expense" class="flex-1 py-2 text-sm font-bold rounded-xl bg-rose-500 text-white shadow-sm transition-all">支出</button>
+                        <button id="tab-income" class="flex-1 py-2 text-sm font-bold rounded-xl text-slate-500 dark:text-slate-400 transition-all">收入</button>
+                    </div>
+                    <button id="close-modal-btn" class="tap-active p-2 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-200">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    </button>
+                </div>
+
+                <div class="px-6 pb-4 flex items-baseline justify-between border-b border-slate-100 dark:border-slate-800">
+                    <span class="text-2xl font-bold text-slate-400">$</span>
+                    <div id="amount-display" class="text-4xl font-bold tracking-tight text-slate-800 dark:text-white truncate">0</div>
+                </div>
+
+                <div class="px-5 py-4 overflow-y-auto no-scrollbar">
+                    <div id="category-grid" class="grid grid-cols-4 gap-3 mb-4"></div>
+                    <div class="relative">
+                        <input type="text" id="note-input" placeholder="新增備註 (選填，例如：午餐牛肉麵)..." class="w-full bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-2xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-indigo-500 transition">
+                    </div>
+                </div>
+
+                <div class="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-t-3xl grid grid-cols-4 gap-2.5 border-t border-slate-200/60 dark:border-slate-700/60">
+                    <button class="numpad-btn bg-white dark:bg-slate-800 h-14 rounded-2xl text-xl font-bold shadow-sm" data-val="7">7</button>
+                    <button class="numpad-btn bg-white dark:bg-slate-800 h-14 rounded-2xl text-xl font-bold shadow-sm" data-val="8">8</button>
+                    <button class="numpad-btn bg-white dark:bg-slate-800 h-14 rounded-2xl text-xl font-bold shadow-sm" data-val="9">9</button>
+                    <button class="numpad-btn bg-slate-200/80 dark:bg-slate-700 h-14 rounded-2xl flex items-center justify-center text-slate-600 dark:text-slate-300 shadow-sm" data-val="del">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414 6.414a2 2 0 001.414.586H19a2 2 0 002-2V7a2 2 0 00-2-2h-8.172a2 2 0 00-1.414.586L3 12z"></path></svg>
+                    </button>
+
+                    <button class="numpad-btn bg-white dark:bg-slate-800 h-14 rounded-2xl text-xl font-bold shadow-sm" data-val="4">4</button>
+                    <button class="numpad-btn bg-white dark:bg-slate-800 h-14 rounded-2xl text-xl font-bold shadow-sm" data-val="5">5</button>
+                    <button class="numpad-btn bg-white dark:bg-slate-800 h-14 rounded-2xl text-xl font-bold shadow-sm" data-val="6">6</button>
+                    <button class="numpad-btn bg-slate-200/80 dark:bg-slate-700 h-14 rounded-2xl text-sm font-bold text-slate-600 dark:text-slate-300 shadow-sm" data-val="clear">清除</button>
+
+                    <button class="numpad-btn bg-white dark:bg-slate-800 h-14 rounded-2xl text-xl font-bold shadow-sm" data-val="1">1</button>
+                    <button class="numpad-btn bg-white dark:bg-slate-800 h-14 rounded-2xl text-xl font-bold shadow-sm" data-val="2">2</button>
+                    <button class="numpad-btn bg-white dark:bg-slate-800 h-14 rounded-2xl text-xl font-bold shadow-sm" data-val="3">3</button>
+                    <button id="save-transaction-btn" class="row-span-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl text-lg font-bold shadow-md shadow-indigo-500/30 flex items-center justify-center tap-active">
+                        儲存
+                    </button>
+
+                    <button class="numpad-btn col-span-2 bg-white dark:bg-slate-800 h-14 rounded-2xl text-xl font-bold shadow-sm" data-val="0">0</button>
+                    <button class="numpad-btn bg-white dark:bg-slate-800 h-14 rounded-2xl text-xl font-bold shadow-sm" data-val="00">00</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Toast 提示訊息 -->
+        <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-slate-800 dark:bg-white text-white dark:text-slate-900 px-5 py-2.5 rounded-full text-sm font-semibold shadow-xl opacity-0 pointer-events-none transition-all duration-300 transform -translate-y-4">
+            已新增紀錄！
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 全域設定與 GAS API 網址
+        // ==========================================
+        // 已預設填入您部署的 Google Apps Script 網頁應用程式網址
+        const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbxevDJPO3Y4uAcpv0oORvCC5MvDZNNdr4o1atuWUU4icYfaaZ2f3OrHD7Zgnk_mAxwdSA/exec';
+        let GAS_WEB_APP_URL = localStorage.getItem('pwa_gas_url') || DEFAULT_GAS_URL;
+        let currentUser = null;
+
+        const CATEGORIES = {
+            expense: [
+                { id: 'food', name: '餐飲', icon: '🍔', color: '#f97316' },
+                { id: 'transport', name: '交通', icon: '🚇', color: '#3b82f6' },
+                { id: 'shopping', name: '購物', icon: '🛍️', color: '#ec4899' },
+                { id: 'entertainment', name: '娛樂', icon: '🎮', color: '#8b5cf6' },
+                { id: 'bills', name: '帳單', icon: '🧾', color: '#eab308' },
+                { id: 'health', name: '醫療', icon: '💊', color: '#ef4444' },
+                { id: 'education', name: '學習', icon: '📚', color: '#14b8a6' },
+                { id: 'other', name: '其他', icon: '📦', color: '#64748b' }
+            ],
+            income: [
+                { id: 'salary', name: '薪資', icon: '💰', color: '#10b981' },
+                { id: 'bonus', name: '獎金', icon: '🎁', color: '#f59e0b' },
+                { id: 'invest', name: '投資', icon: '📈', color: '#6366f1' },
+                { id: 'parttime', name: '兼職', icon: '💼', color: '#06b6d4' }
+            ]
+        };
+
+        const DEFAULT_TRANSACTIONS = [
+            { id: 1, type: 'income', category: 'salary', amount: 45000, note: '12月薪資入帳', date: new Date().toISOString() },
+            { id: 2, type: 'expense', category: 'food', amount: 185, note: '早午餐咖啡', date: new Date().toISOString() }
+        ];
+
+        let transactions = JSON.parse(localStorage.getItem('pwa_expense_data')) || DEFAULT_TRANSACTIONS;
+        let currentFilter = 'all';
+        let modalType = 'expense';
+        let selectedCategory = 'food';
+        let amountStr = '0';
+        let expenseChart = null;
+
+        // ==========================================
+        // 2. DOM 元素選取
+        // ==========================================
+        const elLoginScreen = document.getElementById('login-screen');
+        const elLoginUser = document.getElementById('login-username');
+        const elLoginPass = document.getElementById('login-password');
+        const elLoginBtn = document.getElementById('login-submit-btn');
+        const elLoginError = document.getElementById('login-error');
+        const elSyncBadge = document.getElementById('sync-status-badge');
+
+        const elTotalBalance = document.getElementById('total-balance');
+        const elTotalIncome = document.getElementById('total-income');
+        const elTotalExpense = document.getElementById('total-expense');
+        const elTransactionList = document.getElementById('transaction-list');
+        const elChartLegend = document.getElementById('chart-legend');
+        const elTopCategory = document.getElementById('top-category-label');
+        const elAddModal = document.getElementById('add-modal');
+        const elAmountDisplay = document.getElementById('amount-display');
+        const elCategoryGrid = document.getElementById('category-grid');
+        const elNoteInput = document.getElementById('note-input');
+        const elToast = document.getElementById('toast');
+
+        // ==========================================
+        // 3. 工具與 GAS API 呼叫函式 (避開 CORS)
+        // ==========================================
+        const formatCurrency = (num) => '$' + Number(num).toLocaleString('zh-TW');
+
+        const getCategoryInfo = (type, catId) => {
+            const list = CATEGORIES[type] || [];
+            return list.find(c => c.id === catId) || { name: '其他', icon: '📌', color: '#94a3b8' };
+        };
+
+        const showToast = (msg) => {
+            elToast.textContent = msg;
+            elToast.classList.remove('opacity-0', '-translate-y-4');
+            elToast.classList.add('opacity-100', 'translate-y-0');
+            setTimeout(() => {
+                elToast.classList.remove('opacity-100', 'translate-y-0');
+                elToast.classList.add('opacity-0', '-translate-y-4');
+            }, 2200);
+        };
+
+        const triggerHaptic = () => {
+            if (navigator.vibrate) navigator.vibrate(15);
+        };
+
+        const saveData = () => {
+            localStorage.setItem('pwa_expense_data', JSON.stringify(transactions));
+        };
+
+        /**
+         * 呼叫 Google Apps Script 後端
+         * 關鍵：使用 Content-Type: text/plain 避開 CORS Preflight (OPTIONS)
+         */
+        async function callGasApi(payload) {
+            if (!GAS_WEB_APP_URL) return null;
+            const response = await fetch(GAS_WEB_APP_URL, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'text/plain;charset=utf-8'
+                },
+                body: JSON.stringify(payload)
+            });
+            return await response.json();
+        }
+
+        // ==========================================
+        // 4. 登入與登出邏輯
+        // ==========================================
+        elLoginBtn.addEventListener('click', async () => {
+            const username = elLoginUser.value.trim();
+            const password = elLoginPass.value.trim();
+
+            if (!username || !password) {
+                elLoginError.textContent = '請輸入帳號與密碼';
+                elLoginError.classList.remove('hidden');
+                return;
+            }
+
+            elLoginError.classList.add('hidden');
+            elLoginBtn.disabled = true;
+            elLoginBtn.textContent = '驗證中...';
+
+            try {
+                // 直接使用預設的 GAS_WEB_APP_URL 進行雲端試算表驗證
+                if (GAS_WEB_APP_URL) {
+                    const res = await callGasApi({
+                        action: 'login',
+                        username,
+                        password,
+                        userAgent: navigator.userAgent
+                    });
+
+                    if (res && res.status === 'ok') {
+                        currentUser = res.username;
+                        transactions = Array.isArray(res.transactions) ? res.transactions : [];
+                        saveData();
+                        elSyncBadge.textContent = '雲端同步';
+                        elSyncBadge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 font-semibold';
+                        elLoginScreen.classList.add('hidden');
+                        updateDashboard();
+                        showToast(`歡迎回來，${currentUser}！`);
+                    } else {
+                        throw new Error((res && res.message) || '帳號或密碼錯誤');
+                    }
+                } else {
+                    // 未填寫 GAS 網址時，使用本機預設帳密 (abc / 123)
+                    if (username === 'abc' && password === '123') {
+                        currentUser = 'abc';
+                        elSyncBadge.textContent = '本機模式';
+                        elLoginScreen.classList.add('hidden');
+                        updateDashboard();
+                        showToast('已進入本機展示模式');
+                    } else {
+                        throw new Error('帳號或密碼錯誤 (預設: abc / 123)');
+                    }
+                }
+            } catch (err) {
+                elLoginError.textContent = err.message || '連線失敗，請檢查 GAS 網址';
+                elLoginError.classList.remove('hidden');
+            } finally {
+                elLoginBtn.disabled = false;
+                elLoginBtn.textContent = '登入並同步資料';
+            }
+        });
+
+        document.getElementById('logout-btn').addEventListener('click', () => {
+            triggerHaptic();
+            currentUser = null;
+            elLoginScreen.classList.remove('hidden');
+        });
+
+        // ==========================================
+        // 5. 核心渲染函式
+        // ==========================================
+        function updateDashboard() {
+            const income = transactions.filter(t => t.type === 'income').reduce((sum, t) => sum + Number(t.amount), 0);
+            const expense = transactions.filter(t => t.type === 'expense').reduce((sum, t) => sum + Number(t.amount), 0);
+            const balance = income - expense;
+
+            elTotalBalance.textContent = formatCurrency(balance);
+            elTotalIncome.textContent = formatCurrency(income);
+            elTotalExpense.textContent = formatCurrency(expense);
+
+            renderChart();
+            renderList();
+        }
+
+        function renderChart() {
+            const expenseTx = transactions.filter(t => t.type === 'expense');
+            const categoryTotals = {};
+            expenseTx.forEach(t => {
+                categoryTotals[t.category] = (categoryTotals[t.category] || 0) + Number(t.amount);
+            });
+
+            const sortedCats = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1]);
+            const labels = [];
+            const data = [];
+            const colors = [];
+            elChartLegend.innerHTML = '';
+
+            if (sortedCats.length === 0) {
+                elTopCategory.textContent = '無資料';
+                elChartLegend.innerHTML = '<p class="text-xs text-slate-400">尚無支出紀錄</p>';
+            } else {
+                const topCatInfo = getCategoryInfo('expense', sortedCats[0][0]);
+                elTopCategory.textContent = topCatInfo.name;
+                const totalExp = sortedCats.reduce((s, item) => s + item[1], 0);
+
+                sortedCats.forEach(([catId, val]) => {
+                    const info = getCategoryInfo('expense', catId);
+                    const pct = Math.round((val / totalExp) * 100);
+                    labels.push(info.name);
+                    data.push(val);
+                    colors.push(info.color);
+
+                    const legendItem = document.createElement('div');
+                    legendItem.className = 'flex items-center justify-between text-xs';
+                    legendItem.innerHTML = `
+                        <div class="flex items-center gap-2 truncate">
+                            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${info.color}"></span>
+                            <span class="text-slate-600 dark:text-slate-300 truncate">${info.icon} ${info.name}</span>
+                        </div>
+                        <span class="font-semibold text-slate-700 dark:text-slate-200 ml-2">${pct}%</span>
+                    `;
+                    elChartLegend.appendChild(legendItem);
+                });
+            }
+
+            const ctx = document.getElementById('expenseChart').getContext('2d');
+            if (expenseChart) expenseChart.destroy();
+
+            expenseChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels.length ? labels : ['無支出'],
+                    datasets: [{
+                        data: data.length ? data : [1],
+                        backgroundColor: colors.length ? colors : ['#334155'],
+                        borderWidth: 0,
+                        hoverOffset: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '72%',
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            enabled: data.length > 0,
+                            callbacks: { label: (context) => ` ${formatCurrency(context.raw)}` }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderList() {
+            elTransactionList.innerHTML = '';
+            const filtered = transactions
+                .filter(t => currentFilter === 'all' || t.type === currentFilter)
+                .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+            if (filtered.length === 0) {
+                elTransactionList.innerHTML = `
+                    <div class="text-center py-10 bg-white/50 dark:bg-slate-800/40 rounded-3xl border border-dashed border-slate-300 dark:border-slate-700">
+                        <p class="text-3xl mb-2">🍃</p>
+                        <p class="text-sm text-slate-500 dark:text-slate-400">目前沒有相關紀錄，點擊下方記一筆吧！</p>
+                    </div>
+                `;
+                return;
+            }
+
+            filtered.forEach(item => {
+                const info = getCategoryInfo(item.type, item.category);
+                const isExpense = item.type === 'expense';
+                const dateObj = new Date(item.date);
+                const dateStr = `${dateObj.getMonth() + 1}/${dateObj.getDate()}`;
+
+                const card = document.createElement('div');
+                card.className = 'group bg-white dark:bg-slate-800/90 p-3.5 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700/50 flex items-center justify-between transition-all hover:shadow-md';
+                card.innerHTML = `
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <div class="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl flex-shrink-0" style="background-color: ${info.color}20;">
+                            ${info.icon}
+                        </div>
+                        <div class="min-w-0">
+                            <p class="font-bold text-sm text-slate-800 dark:text-slate-100 truncate">${item.note || info.name}</p>
+                            <p class="text-xs text-slate-400 mt-0.5">${info.name} · ${dateStr}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 ml-2">
+                        <span class="font-bold text-sm ${isExpense ? 'text-rose-500' : 'text-emerald-500'}">
+                            ${isExpense ? '-' : '+'}${formatCurrency(item.amount)}
+                        </span>
+                        <button class="delete-btn p-1.5 rounded-xl text-slate-300 hover:text-rose-500 hover:bg-rose-500/10 transition" data-id="${item.id}" aria-label="刪除紀錄">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        </button>
+                    </div>
+                `;
+                elTransactionList.appendChild(card);
+            });
+
+            // 綁定刪除按鈕 (同步刪除雲端)
+            document.querySelectorAll('.delete-btn').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    const id = String(e.currentTarget.dataset.id);
+                    triggerHaptic();
+                    transactions = transactions.filter(t => String(t.id) !== id);
+                    saveData();
+                    updateDashboard();
+                    showToast('已刪除紀錄');
+
+                    if (GAS_WEB_APP_URL && currentUser) {
+                        try {
+                            await callGasApi({ action: 'deleteTransaction', username: currentUser, id });
+                        } catch (err) {
+                            showToast('雲端刪除失敗，請稍後確認');
+                        }
+                    }
+                });
+            });
+        }
+
+        function renderCategoryGrid() {
+            elCategoryGrid.innerHTML = '';
+            const list = CATEGORIES[modalType];
+            if (!list.find(c => c.id === selectedCategory)) {
+                selectedCategory = list[0].id;
+            }
+
+            list.forEach(cat => {
+                const isSelected = cat.id === selectedCategory;
+                const btn = document.createElement('button');
+                btn.className = `tap-active flex flex-col items-center justify-center p-2.5 rounded-2xl border-2 transition-all ${
+                    isSelected 
+                    ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/20 shadow-sm' 
+                    : 'border-transparent bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                }`;
+                btn.innerHTML = `
+                    <span class="text-2xl mb-1">${cat.icon}</span>
+                    <span class="text-[11px] font-semibold ${isSelected ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-600 dark:text-slate-300'}">${cat.name}</span>
+                `;
+                btn.addEventListener('click', () => {
+                    triggerHaptic();
+                    selectedCategory = cat.id;
+                    renderCategoryGrid();
+                });
+                elCategoryGrid.appendChild(btn);
+            });
+        }
+
+        // ==========================================
+        // 6. 互動事件綁定
+        // ==========================================
+        document.getElementById('theme-toggle').addEventListener('click', () => {
+            triggerHaptic();
+            document.documentElement.classList.toggle('dark');
+        });
+
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                triggerHaptic();
+                document.querySelectorAll('.filter-btn').forEach(b => {
+                    b.classList.remove('active', 'bg-white', 'dark:bg-slate-700', 'shadow-sm', 'text-slate-800', 'dark:text-white');
+                    b.classList.add('text-slate-500', 'dark:text-slate-400');
+                });
+                e.currentTarget.classList.add('active', 'bg-white', 'dark:bg-slate-700', 'shadow-sm', 'text-slate-800', 'dark:text-white');
+                e.currentTarget.classList.remove('text-slate-500', 'dark:text-slate-400');
+                currentFilter = e.currentTarget.dataset.filter;
+                renderList();
+            });
+        });
+
+        const openModal = () => {
+            triggerHaptic();
+            amountStr = '0';
+            elAmountDisplay.textContent = '0';
+            elNoteInput.value = '';
+            renderCategoryGrid();
+            elAddModal.classList.remove('hidden');
+        };
+        const closeModal = () => elAddModal.classList.add('hidden');
+
+        document.getElementById('open-modal-btn').addEventListener('click', openModal);
+        document.getElementById('close-modal-btn').addEventListener('click', closeModal);
+        document.getElementById('modal-backdrop').addEventListener('click', closeModal);
+
+        const tabExpense = document.getElementById('tab-expense');
+        const tabIncome = document.getElementById('tab-income');
+
+        const switchModalType = (type) => {
+            triggerHaptic();
+            modalType = type;
+            if (type === 'expense') {
+                tabExpense.className = 'flex-1 py-2 text-sm font-bold rounded-xl bg-rose-500 text-white shadow-sm transition-all';
+                tabIncome.className = 'flex-1 py-2 text-sm font-bold rounded-xl text-slate-500 dark:text-slate-400 transition-all';
+                selectedCategory = CATEGORIES.expense[0].id;
+            } else {
+                tabIncome.className = 'flex-1 py-2 text-sm font-bold rounded-xl bg-emerald-500 text-white shadow-sm transition-all';
+                tabExpense.className = 'flex-1 py-2 text-sm font-bold rounded-xl text-slate-500 dark:text-slate-400 transition-all';
+                selectedCategory = CATEGORIES.income[0].id;
+            }
+            renderCategoryGrid();
+        };
+
+        tabExpense.addEventListener('click', () => switchModalType('expense'));
+        tabIncome.addEventListener('click', () => switchModalType('income'));
+
+        document.querySelectorAll('.numpad-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                triggerHaptic();
+                const val = e.currentTarget.dataset.val;
+                if (val === 'clear') {
+                    amountStr = '0';
+                } else if (val === 'del') {
+                    amountStr = amountStr.length > 1 ? amountStr.slice(0, -1) : '0';
+                } else {
+                    if (amountStr === '0') {
+                        amountStr = val === '00' ? '0' : val;
+                    } else if (amountStr.length < 9) {
+                        amountStr += val;
+                    }
+                }
+                elAmountDisplay.textContent = Number(amountStr).toLocaleString('zh-TW');
+            });
+        });
+
+        // 儲存新紀錄 (同步寫入雲端 Google 試算表)
+        document.getElementById('save-transaction-btn').addEventListener('click', async () => {
+            const amount = Number(amountStr);
+            if (amount <= 0) {
+                showToast('請輸入大於 0 的金額');
+                return;
+            }
+
+            triggerHaptic();
+            const newTx = {
+                id: Date.now(),
+                type: modalType,
+                category: selectedCategory,
+                amount: amount,
+                note: elNoteInput.value.trim(),
+                date: new Date().toISOString()
+            };
+
+            transactions.unshift(newTx);
+            saveData();
+            updateDashboard();
+            closeModal();
+            showToast(modalType === 'expense' ? '已記下一筆支出 ✨' : '已記下一筆收入 🎉');
+
+            if (GAS_WEB_APP_URL && currentUser) {
+                try {
+                    const res = await callGasApi({
+                        action: 'addTransaction',
+                        username: currentUser,
+                        transaction: newTx
+                    });
+                    if (res && res.status === 'ok') {
+                        showToast('已同步至 Google 試算表 ☁️');
+                    }
+                } catch (err) {
+                    showToast('雲端同步失敗，已先存於本機');
+                }
+            }
+        });
+
+        // ==========================================
+        // 7. 初始化應用程式
+        // ==========================================
+        const now = new Date();
+        document.getElementById('current-month-label').textContent = `${now.getFullYear()}年 ${now.getMonth() + 1}月`;
+        updateDashboard();
+    </script>
+</body>
+</html>
